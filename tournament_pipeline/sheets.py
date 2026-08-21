@@ -1,13 +1,13 @@
-"""Google Sheets ("MDE sheet") reader/writer.
+"""Google Sheets writer — convenience-only review output.
 
-Confirmed schema: 4 columns — ``Rank | Participant | Points | Comment``.
-``Comment`` holds ``Q`` for qualifiers at non-final events; final events use
-medals instead (see ``tournament_pipeline.spocoto``). Row colors carry no
-semantic meaning and are ignored.
+The CSV file is the actual deliverable (see ``tournament_pipeline.output``);
+writing to a sheet tab is optional and purely for human review. Every run
+creates a *new* tab — an existing tab is never overwritten, since it might
+hold another tournament's data or in-progress manual edits.
 
 Requires a Google Cloud service account JSON key (see .env.example /
 README for the one-time setup) shared with edit access on the target
-sheet.
+spreadsheet.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ MDE_COLUMNS = ["Rank", "Participant", "Points", "Comment"]
 
 
 class SheetsClient:
-    """Thin wrapper around gspread for the MDE sheet's fixed 4-column schema."""
+    """Thin wrapper around gspread that only ever adds new tabs."""
 
     def __init__(self, settings: SheetsSettings | None = None):
         self.settings = settings or get_settings().sheets
@@ -44,37 +44,35 @@ class SheetsClient:
             self._gc = gspread.authorize(creds)
         return self._gc
 
-    def open_worksheet(self, sheet_id: str | None = None, worksheet_name: str | None = None):
+    def _unique_title(self, spreadsheet: gspread.Spreadsheet, desired_title: str) -> str:
+        existing = {ws.title for ws in spreadsheet.worksheets()}
+        if desired_title not in existing:
+            return desired_title
+        n = 2
+        while f"{desired_title} ({n})" in existing:
+            n += 1
+        return f"{desired_title} ({n})"
+
+    def write_new_tab(
+        self,
+        rows: Iterable[dict[str, Any]],
+        tab_name: str,
+        sheet_id: str | None = None,
+        columns: list[str] = MDE_COLUMNS,
+    ) -> str:
+        """Create a brand-new tab named ``tab_name`` (auto-suffixed if that
+        name is already taken) and populate it. Never touches existing tabs.
+
+        Returns the actual tab title used.
+        """
         sheet_id = sheet_id or self.settings.default_sheet_id
         if not sheet_id:
             raise RuntimeError("No sheet_id given and MDE_SHEET_ID is not configured")
-        spreadsheet = self._client().open_by_key(sheet_id)
-        return spreadsheet.worksheet(worksheet_name) if worksheet_name else spreadsheet.sheet1
 
-    def read_rows(self, sheet_id: str | None = None, worksheet_name: str | None = None) -> list[dict[str, str]]:
-        """Read the sheet back as a list of dicts keyed by the header row.
-
-        Used after a human has manually reviewed/edited the sheet (e.g.
-        resolved ambiguous mappings) so the pipeline can pick up the result.
-        """
-        ws = self.open_worksheet(sheet_id, worksheet_name)
-        return ws.get_all_records()
-
-    def write_rows(
-        self,
-        rows: Iterable[dict[str, Any]],
-        sheet_id: str | None = None,
-        worksheet_name: str | None = None,
-        columns: list[str] = MDE_COLUMNS,
-        clear_first: bool = True,
-    ) -> None:
-        """Populate the sheet from a normalized list of dicts.
-
-        Each dict is expected to have keys matching ``columns`` (case-
-        insensitively): rank, participant, points, comment.
-        """
-        ws = self.open_worksheet(sheet_id, worksheet_name)
         rows = list(rows)
+        spreadsheet = self._client().open_by_key(sheet_id)
+        title = self._unique_title(spreadsheet, tab_name)
+        ws = spreadsheet.add_worksheet(title=title, rows=max(len(rows) + 1, 10), cols=len(columns))
 
         lower_columns = [c.lower() for c in columns]
         values = [columns]
@@ -82,6 +80,5 @@ class SheetsClient:
             lower_row = {k.lower(): v for k, v in row.items()}
             values.append([lower_row.get(col, "") for col in lower_columns])
 
-        if clear_first:
-            ws.clear()
         ws.update(values, value_input_option="USER_ENTERED")
+        return title

@@ -25,6 +25,7 @@ class ResultRow:
     name: str
     points_or_time: str | None
     source_url: str
+    source_name: str = "unknown"
 
 
 class ResultsScraper(ABC):
@@ -61,6 +62,7 @@ def parse_html_table(
     name_col: int = 1,
     points_col: int | None = 2,
     source_url: str = "",
+    source_name: str = "unknown",
     skip_header_rows: int = 1,
 ) -> list[ResultRow]:
     """Best-effort generic <table> parser shared by multiple scrapers.
@@ -91,6 +93,7 @@ def parse_html_table(
                 name=name,
                 points_or_time=cells[points_col].get_text(strip=True) if points_col is not None else None,
                 source_url=source_url,
+                source_name=source_name,
             )
         )
     return rows
@@ -99,3 +102,8 @@ def parse_html_table(
 def first_table(html: str) -> Tag | None:
     soup = BeautifulSoup(html, "lxml")
     return soup.find("table")
+
+
+def all_tables(html: str) -> list[Tag]:
+    soup = BeautifulSoup(html, "lxml")
+    return soup.find_all("table")

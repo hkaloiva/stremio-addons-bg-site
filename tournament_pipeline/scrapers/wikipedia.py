@@ -43,4 +43,5 @@ class WikipediaScraper(ResultsScraper):
             name_col=self.name_col,
             points_col=self.points_col,
             source_url=source_url,
+            source_name=self.source_name,
         )

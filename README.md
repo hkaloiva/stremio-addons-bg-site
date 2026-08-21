@@ -1,48 +1,59 @@
-# Tournament Data Pipeline Automation
+# Tournament Results Scraper
 
-A command-line pipeline that automates the manual tournament workflow across
-four systems: **SDR** (participant/team mapping), **SDC** (event/stage
-mapping), a Google Sheet ("MDE sheet", the staging area for event creation
-and results), and **Spocoto** (the system of record where tournaments,
-events, and final results live).
+A command-line tool that turns a tournament name into a ready-to-import results
+CSV. It searches the web for result pages, scrapes whichever ones look like
+structured result tables, enriches participant names with DOB/gender/
+nationality where it can find them, flags likely duplicates, and writes the
+CSV. Nothing more — importing that CSV into Spocoto or the MDE sheet,
+resolving SDR mappings, and deciding medals/qualifier cutoffs all stay manual.
 
-Kicked off manually per tournament — there is no background watcher, and no
-fully autonomous upload into Spocoto. A human review checkpoint always sits
-before results go live. See [`docs/tournament-automation-spec.md`](docs/tournament-automation-spec.md)
-for the full build spec this project implements.
+Kicked off manually per tournament — there is no background watcher. See
+[`docs/tournament-scraper-spec-v2.md`](docs/tournament-scraper-spec-v2.md) for
+the full spec (the original, more ambitious SDR/SDC/Spocoto-integrated version
+is kept for history at
+[`docs/tournament-automation-spec-v1-superseded.md`](docs/tournament-automation-spec-v1-superseded.md)).
 
 ## Why
 
 The slow parts of running a tournament are (a) creating/mapping new
-participants in SDR/SDC — looking up DOB, gender, nationality — and (b)
-hunting for results across inconsistent sources. This pipeline automates
-the plumbing around those two chores while keeping every judgment call
-(ambiguous name matches, which CSV to actually upload) with a human.
+participants — looking up DOB, gender, nationality — and (b) hunting for
+results across inconsistent sources. This tool automates finding and
+enriching that data while keeping every judgment call (which source to
+trust, ambiguous name matches, qualifier cutoffs, the actual Spocoto import)
+with a human.
 
-## Architecture
+## Pipeline
 
 ```
-[Source Scrapers] -> [Normalizer / Name Matcher] -> [Google Sheet Writer] -> (human review) -> [Spocoto CSV]
-                              ^
-                    [SDR API client: fetch unmapped, enrich, map]
-                              ^
-                  [Enrichment scraper: whoranked.com, federation sites, Wikipedia]
+tournament name -> [web search for result pages] -> [scrape + merge across sources]
+                 -> [enrich names: whoranked.com, Wikipedia fallback]
+                 -> [flag likely duplicates]
+                 -> results.csv (+ enrichment.csv, + optional Google Sheet tab)
 ```
 
 ## Project layout
 
 ```
 tournament_pipeline/
-  config.py       Environment-based settings (SDR/SDC/Spocoto/Sheets/enrichment)
-  sdr_client.py   Phase 1 - SDR API client (auth, external-objects, unmapped report)
-  sheets.py       Phase 2 - Google Sheets reader/writer (Rank|Participant|Points|Comment)
-  enrichment.py   Phase 3 - whoranked.com athlete lookup (DOB/gender/nationality)
-  scrapers/       Phase 4 - per-source results scrapers (Worldskate, Wikipedia, X Games)
-  matching.py     Phase 5 - name normalization + fuzzy duplicate detection
-  spocoto.py      Phase 6 - CSV builder + medal/Q progression-comment logic
-  cli.py          `tp` command-line entrypoint wiring it all together
-docs/tournament-automation-spec.md   Original build spec
-tests/                               pytest suite for the network-free logic
+  config.py       Environment-based settings (Sheets/enrichment/search)
+  search.py       Web search (no API key by default) + sport/discipline inference
+  scrapers/
+    base.py         ResultRow + abstract scraper + generic <table> parser
+    generic.py       Fallback: picks the best-looking table on any page
+    worldskate.py    Worldskate-specific parser
+    wikipedia.py     Wikipedia results-table parser
+    xgames.py        X Games-specific parser
+    router.py        Picks a scraper by domain, else falls back to generic
+  merge.py        Cross-source dedup: prefers the most complete/official source,
+                  flags conflicts (e.g. differing points) instead of silently picking
+  enrichment.py   DOB/gender/nationality lookup: whoranked.com, Wikipedia infobox fallback
+  matching.py     Name normalization + fuzzy duplicate detection
+  output.py       Writes the results CSV + companion enrichment CSV
+  sheets.py       Optional: writes a new Google Sheet tab per run (never overwrites)
+  pipeline.py     Orchestrates the whole run
+  cli.py          `tp` command-line entrypoint
+docs/                                 Build specs (v2 current, v1 superseded)
+tests/                                pytest suite (network calls are mocked)
 ```
 
 ## Setup
@@ -50,43 +61,37 @@ tests/                               pytest suite for the network-free logic
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # fill in credentials
+cp .env.example .env
+pip install -e .   # installs the `tp` command
 ```
 
-Google Sheets access needs a one-time service account setup:
-1. Create a Google Cloud project and enable the Sheets API.
-2. Create a service account, generate a JSON key, save it locally.
-3. Share the target MDE sheet with the service account's email (Editor access).
-4. Set `GOOGLE_SERVICE_ACCOUNT_FILE` and `MDE_SHEET_ID` in `.env`.
-
-Install the `tp` command (editable install):
-
-```bash
-pip install -e .
-```
+Google Sheets output is optional. If you want it: create a Google Cloud
+service account, enable the Sheets API, share the target spreadsheet with
+the service account's email (Editor access), then set
+`GOOGLE_SERVICE_ACCOUNT_FILE` and `MDE_SHEET_ID` in `.env`. Without those set,
+just pass `--no-sheet` (or leave the sheet write to fail harmlessly after the
+CSV is already written — the CSV is the deliverable either way).
 
 ## Usage
 
 ```bash
-# Report unmapped SDR participants, with the mappingLog explaining why
-tp sdr-report --status unmapped --sport skateboarding
+# The one required input is the tournament name — everything else is inferred
+tp run "World Cup Skateboarding Park Doha 2025"
 
-# Look up DOB/gender/nationality for one athlete
+# Optional: hint/override which pages to scrape, and the sheet tab name
+tp run "World Cup Skateboarding Park Doha 2025" \
+  --source https://www.worldskate.org/results/... \
+  --sheet "Doha 2025" \
+  --no-sheet   # skip the Google Sheet write
+
+# Diagnostic utilities
 tp enrich "Rayssa Leal" --sport skateboarding
-
-# Flag likely-duplicate names before they reach SDR
-tp match-dupes --input names.txt --threshold 90
-
-# Pull the human-reviewed MDE sheet back down
-tp sheets-pull --sheet-id <id> --output rows.json
-
-# Push normalized rows up to the MDE sheet for review
-tp sheets-push --input rows.json --sheet-id <id>
-
-# Build the reviewed CSV for manual upload into Spocoto
-tp build-csv --input rows.json --output out/event.csv --final-event
-tp build-csv --input rows.json --output out/event.csv --qualifying-places 8
+tp match-dupes "José Núñez" "Jose Nunez" "Someone Else"
 ```
+
+Each run writes, under `OUTPUT_DIR` (defaults to `./output/`):
+- `<tournament-name>.csv` — the importable `Rank | Participant | Points | Comment` file
+- `<tournament-name>-enrichment.csv` — DOB/gender/nationality found (or not) per participant
 
 Run the test suite:
 
@@ -95,23 +100,16 @@ pip install -e ".[dev]"
 pytest
 ```
 
-## Implementation status vs. the spec's build order
+## Notes on the built-in web search
 
-| Phase | Status |
-|---|---|
-| 1 — SDR API client | External-objects fetch + pagination + report implemented. Login endpoint/payload is a best-effort guess (standard Laravel form login) — **Open Item #3**: confirm the real request via DevTools and update `SDRClient.login`. |
-| 2 — Google Sheets integration | Implemented (`sheets.py`, `tp sheets-pull` / `tp sheets-push`). |
-| 3 — Enrichment scraper (whoranked.com) | Implemented with best-effort selectors; **needs validation** against real whoranked.com pages and adjustment of `_parse_profile` in `enrichment.py`. |
-| 4 — Results source scrapers | Base classes + generic table parser implemented; per-source scrapers (Worldskate, Wikipedia, X Games) are wired up but use generic first-table parsing — **Open Item #4**: sample real pages per source and set the correct column indices / table selector. |
-| 5 — Fuzzy name matching / normalization | Implemented and tested (`matching.py`). |
-| 6 — Spocoto CSV upload | CSV generation + medal/Q progression logic implemented (`spocoto.py`, `tp build-csv`). Column schema is a placeholder pending **Open Item #1** (a real test upload in Spocoto); actual upload stays a manual GUI step by design. |
+The default search client scrapes DuckDuckGo's HTML results page — no API
+key required, but best-effort and can get rate-limited for heavy use. Swap
+in a paid provider (Bing/Google Custom Search/SerpAPI) by writing another
+`SearchClient` subclass in `search.py` if that becomes a problem.
 
-See the spec's **Open Items** section for what's still needed from a live
-login/DevTools session to close out Phases 1, 3, 4, and 6.
+## What stays fully manual (out of scope)
 
-## Non-goals
-
-- No autonomous tournament discovery/watching — always started manually.
-- No fully autonomous Spocoto upload — human review stays before every upload.
-- No auto-resolution of SDR mapping conflicts that require judgment (e.g.
-  multiple same-name candidates) — those stay manual, just faster to see.
+- Logging into Spocoto/SDR/SDC
+- Uploading the CSV into Spocoto
+- Mapping/resolving participants in SDR
+- Deciding qualifier cutoffs and medal assignment

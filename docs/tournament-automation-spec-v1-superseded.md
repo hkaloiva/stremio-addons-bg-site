@@ -1,4 +1,9 @@
-# Tournament Data Pipeline Automation — Build Spec
+> **Superseded by [`tournament-scraper-spec-v2.md`](tournament-scraper-spec-v2.md).**
+> v2 drops all SDR/SDC/Spocoto integration (login, API auth, participant
+> mapping, auto-upload) — kept here only for history on why the codebase
+> looks the way it does.
+
+# Tournament Data Pipeline Automation — Build Spec (v1)
 
 ## Context
 

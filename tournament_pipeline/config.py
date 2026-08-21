@@ -20,33 +20,6 @@ def _env(name: str, default: str | None = None) -> str | None:
 
 
 @dataclass(frozen=True)
-class SDRSettings:
-    base_url: str = field(default_factory=lambda: _env("SDR_BASE_URL", "https://sdr.enetpulse.com"))
-    username: str | None = field(default_factory=lambda: _env("SDR_USERNAME"))
-    password: str | None = field(default_factory=lambda: _env("SDR_PASSWORD"))
-    # Open item #3 in the spec: exact login endpoint/payload not yet confirmed.
-    # Override once captured from DevTools during a manual login.
-    login_path: str = field(default_factory=lambda: _env("SDR_LOGIN_PATH", "/login"))
-
-
-@dataclass(frozen=True)
-class SDCSettings:
-    base_url: str = field(default_factory=lambda: _env("SDC_BASE_URL", "https://sdc.enetpulse.com"))
-    username: str | None = field(default_factory=lambda: _env("SDC_USERNAME"))
-    password: str | None = field(default_factory=lambda: _env("SDC_PASSWORD"))
-    # Open item #2: unconfirmed whether SDC shares SDR's Laravel session/XSRF
-    # pattern. Defaults to the same login path pending confirmation.
-    login_path: str = field(default_factory=lambda: _env("SDC_LOGIN_PATH", "/login"))
-
-
-@dataclass(frozen=True)
-class SpocotoSettings:
-    base_url: str = field(default_factory=lambda: _env("SPOCOTO_BASE_URL", "https://spocoto.enetpulse.com"))
-    username: str | None = field(default_factory=lambda: _env("SPOCOTO_USERNAME"))
-    password: str | None = field(default_factory=lambda: _env("SPOCOTO_PASSWORD"))
-
-
-@dataclass(frozen=True)
 class SheetsSettings:
     service_account_file: str | None = field(
         default_factory=lambda: _env("GOOGLE_SERVICE_ACCOUNT_FILE")
@@ -63,12 +36,19 @@ class EnrichmentSettings:
 
 
 @dataclass(frozen=True)
+class SearchSettings:
+    # No-API-key default. Swap in a paid provider (Bing/Google Custom
+    # Search/SerpAPI) here if this gets rate-limited/blocked.
+    provider: str = field(default_factory=lambda: _env("SEARCH_PROVIDER", "duckduckgo"))
+    max_results: int = field(default_factory=lambda: int(_env("SEARCH_MAX_RESULTS", "10")))
+    request_timeout: float = field(default_factory=lambda: float(_env("HTTP_TIMEOUT", "15")))
+
+
+@dataclass(frozen=True)
 class Settings:
-    sdr: SDRSettings = field(default_factory=SDRSettings)
-    sdc: SDCSettings = field(default_factory=SDCSettings)
-    spocoto: SpocotoSettings = field(default_factory=SpocotoSettings)
     sheets: SheetsSettings = field(default_factory=SheetsSettings)
     enrichment: EnrichmentSettings = field(default_factory=EnrichmentSettings)
+    search: SearchSettings = field(default_factory=SearchSettings)
     output_dir: Path = field(default_factory=lambda: Path(_env("OUTPUT_DIR", "./output")))
 
 

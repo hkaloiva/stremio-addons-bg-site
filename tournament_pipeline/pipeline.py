@@ -1,9 +1,10 @@
 """End-to-end pipeline: tournament name -> results CSV.
 
-Orchestrates search, scraping, cross-source merging, enrichment, and
-duplicate flagging, then writes the output CSV (+ companion enrichment
-report and optional Google Sheet tab). Everything after that — reviewing
-the CSV, importing into Spocoto, mapping in SDR — stays manual.
+Orchestrates search, scraping, cross-source merging, and duplicate
+flagging, then writes the output CSV (+ optional Google Sheet tab). No
+enrichment lookup — the CSV is the only output artifact. Everything after
+that — reviewing the CSV, importing into Spocoto, mapping in SDR — stays
+manual.
 """
 
 from __future__ import annotations
@@ -13,10 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import get_settings
-from .enrichment import EnrichmentResult, enrich_name
 from .matching import DuplicateCandidate, find_likely_duplicates
 from .merge import MergedRow, format_conflicts_report, merge_results
-from .output import format_enrichment_summary, write_enrichment_csv, write_results_csv
+from .output import write_results_csv
 from .scrapers.base import ResultRow
 from .scrapers.router import scrape_url
 from .search import SearchResult, find_result_pages, infer_sport
@@ -32,10 +32,8 @@ class PipelineResult:
     sport_confidence: str
     sources_used: list[str]
     merged_rows: list[MergedRow]
-    enrichment: list[EnrichmentResult]
     duplicates: list[DuplicateCandidate]
     csv_path: Path
-    enrichment_csv_path: Path
     sheet_tab: str | None = None
 
 
@@ -80,11 +78,7 @@ def run_pipeline(
     if duplicates:
         logger.warning("%d likely-duplicate name pair(s) found — review before import.", len(duplicates))
 
-    enrichment_results = [enrich_name(row.name, sport=sport_inference.sport) for row in merged]
-
     csv_path = write_results_csv(merged, output_dir, tournament_name)
-    enrichment_csv_path = write_enrichment_csv(enrichment_results, output_dir, tournament_name)
-    logger.info(format_enrichment_summary(enrichment_results))
 
     sheet_tab = None
     if write_to_sheet:
@@ -101,9 +95,7 @@ def run_pipeline(
         sport_confidence=sport_inference.confidence,
         sources_used=sorted({row.source_name for row in all_rows}),
         merged_rows=merged,
-        enrichment=enrichment_results,
         duplicates=duplicates,
         csv_path=csv_path,
-        enrichment_csv_path=enrichment_csv_path,
         sheet_tab=sheet_tab,
     )

@@ -28,14 +28,6 @@ class SheetsSettings:
 
 
 @dataclass(frozen=True)
-class EnrichmentSettings:
-    whoranked_base_url: str = field(
-        default_factory=lambda: _env("WHORANKED_BASE_URL", "https://whoranked.com")
-    )
-    request_timeout: float = field(default_factory=lambda: float(_env("HTTP_TIMEOUT", "15")))
-
-
-@dataclass(frozen=True)
 class SearchSettings:
     # No-API-key default. Swap in a paid provider (Bing/Google Custom
     # Search/SerpAPI) here if this gets rate-limited/blocked.
@@ -47,7 +39,6 @@ class SearchSettings:
 @dataclass(frozen=True)
 class Settings:
     sheets: SheetsSettings = field(default_factory=SheetsSettings)
-    enrichment: EnrichmentSettings = field(default_factory=EnrichmentSettings)
     search: SearchSettings = field(default_factory=SearchSettings)
     output_dir: Path = field(default_factory=lambda: Path(_env("OUTPUT_DIR", "./output")))
 

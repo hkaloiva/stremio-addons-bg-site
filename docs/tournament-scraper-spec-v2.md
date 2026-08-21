@@ -3,15 +3,14 @@
 ## What changed from v1
 
 Dropping SDR/SDC integration entirely (no login, no API auth, no participant-mapping
-automation) and dropping auto-upload to Spocoto. The tool's only job now:
+automation), dropping auto-upload to Spocoto, and (as of this revision) **dropping
+athlete enrichment entirely**. The tool's only job now:
 
-**User types a tournament name. The tool finds results online, fills in whatever
-missing participant data it can (DOB/gender/nationality), and outputs a ready-to-import
-CSV — nothing more.**
+**User types a tournament name. The tool finds results online and outputs a
+ready-to-import CSV with exactly: Rank, Participant, Points, Comment. Nothing else.**
 
-The CSV is the actual deliverable the user imports elsewhere (Spocoto or the MDE
-sheet). Writing it into a Google Sheet tab as well is a nice-to-have for review, not
-a substitute for the CSV file on disk.
+No DOB/gender/nationality lookup, no whoranked.com scraping, no enrichment CSV. The
+CSV is the only output artifact.
 
 Everything after that (reviewing the sheet, importing into Spocoto, mapping in SDR) stays
 manual, exactly as it is today. This removes every blocked/open item from v1 (login
@@ -20,12 +19,12 @@ capture, CSV schema, SDC auth) — the tool no longer touches those systems at a
 ## Pipeline
 
 ```
-[User provides tournament + event info] 
-        → [Search/scrape result sources] 
-        → [Normalize into Rank/Name/Points rows] 
-        → [Enrich names with DOB/gender/nationality where found] 
+[User provides tournament name]
+        → [Search/scrape result sources]
+        → [Normalize into Rank/Name/Points rows]
         → [Dedupe/clean names]
-        → [Write to Google Sheet: Rank | Participant | Points | Comment]
+        → [Write CSV: Rank | Participant | Points | Comment]
+        → (optional) [Write to Google Sheet tab, for review only]
 ```
 
 ## Step-by-step behavior
@@ -51,28 +50,19 @@ the tournament name).
 - If multiple sources return overlapping data, prefer the most complete/official one;
   flag conflicts (e.g. different point values) rather than silently picking one
 
-### 3. Enrichment
-- For each participant name in the results, try to look up DOB, gender, nationality
-  via whoranked.com (primary) and fall back to Wikipedia infobox scraping if not found
-- Missing data is fine — leave blank rather than guessing. Never fabricate DOB/nationality.
-
-### 4. Normalization / cleanup
+### 3. Normalization / cleanup
 - Standardize name casing/whitespace/diacritics
 - Flag likely-duplicate entries (e.g. same person appearing under slightly different
   spellings across two sources) for manual review rather than auto-merging silently
 
-### 5. Output
-- **Primary output: a CSV file**, columns exactly `Rank | Participant | Points | Comment`,
+### 4. Output
+- **Only output: a CSV file**, columns exactly `Rank | Participant | Points | Comment`,
   saved locally (e.g. `output/<tournament-name>.csv`) — this is what the user imports.
-- Any enrichment fields found (DOB, gender, nationality) that don't fit the 4-column
-  CSV schema should still be surfaced somewhere the user can see them before import —
-  e.g. a companion `<tournament-name>-enrichment.csv` or printed to console — so
-  missing/found data is visible even though it's not part of the importable file.
+- No enrichment data, no companion CSV, no DOB/gender/nationality fields anywhere.
 - `Comment` stays blank unless the tool has high confidence about qualifier status
   ("Q") — don't guess at qualification cutoffs.
-- **Secondary/optional: also write to a Google Sheet tab** (new tab per run, never
-  overwriting existing tabs) purely for convenience review — not required for the
-  CSV to be considered "done."
+- **Optional: also write to a Google Sheet tab** (new tab per run, never overwriting
+  existing tabs) purely for convenience review — not required.
 
 ## What stays fully manual (out of scope)
 
@@ -83,20 +73,22 @@ the tournament name).
 
 ## Build order
 
-1. **Google Sheets writer** (service account, `gspread`) — keep from v1, it already works
+1. **Google Sheets writer** (service account, `gspread`) — optional, keep if useful
 2. **Generic result-table scraper** — a fallback parser that can pull rank/name/points
    out of any reasonably-structured HTML table, used when no source-specific parser
    exists yet
 3. **Source-specific scrapers** — Worldskate, Wikipedia, X Games, refined against real
    pages as they're found via search
-4. **whoranked.com enrichment scraper** — keep from v1
-5. **Web search integration** — to find candidate result pages when the user doesn't
+4. **Web search integration** — to find candidate result pages when the user doesn't
    supply a URL directly
-6. **Name normalization/dedupe** — keep matching.py logic from v1, repurposed for
-   cross-source dedup instead of SDR mapping
+5. **Name normalization/dedupe** — cross-source dedup so the same participant found on
+   two sources doesn't produce duplicate rows
 
 ## Explicitly removed from the codebase
 
-- `sdr_client.py` (Phase 1 — no longer needed)
-- `spocoto.py` auto-upload logic (Phase 6 — no longer needed)
+- `sdr_client.py` (no longer needed)
+- `spocoto.py` auto-upload logic (no longer needed)
 - Any SDR/SDC auth/session handling
+- `enrichment.py` and all whoranked.com/Wikipedia-infobox DOB/gender/nationality
+  lookup logic (no longer needed)
+- Companion enrichment CSV output

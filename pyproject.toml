@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tournament-pipeline"
 version = "0.1.0"
-description = "CLI tool: tournament name in, searched/scraped/enriched results CSV out"
+description = "CLI tool: tournament name in, searched/scraped results CSV out"
 requires-python = ">=3.10"
 dependencies = [
     "requests>=2.31",

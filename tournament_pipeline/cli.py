@@ -12,12 +12,10 @@ into Spocoto or the MDE sheet, mapping participants in SDR.
 
 from __future__ import annotations
 
-import json
 import logging
 
 import click
 
-from .enrichment import enrich_name
 from .matching import find_likely_duplicates
 from .pipeline import run_pipeline
 
@@ -37,7 +35,7 @@ def cli() -> None:
 @click.option("--output-dir", default=None, help="Overrides OUTPUT_DIR.")
 @click.option("--dup-threshold", default=90.0, show_default=True, help="Similarity score (0-100) above which two names are flagged as likely duplicates.")
 def run(tournament_name, sources, sheet_tab, no_sheet, output_dir, dup_threshold) -> None:
-    """Search, scrape, enrich, and write the results CSV for one tournament."""
+    """Search, scrape, and write the results CSV for one tournament."""
     result = run_pipeline(
         tournament_name,
         source_urls=list(sources) or None,
@@ -52,7 +50,6 @@ def run(tournament_name, sources, sheet_tab, no_sheet, output_dir, dup_threshold
     click.echo(f"Sources scraped: {', '.join(result.sources_used) or '(none)'}")
     click.echo(f"Rows written: {len(result.merged_rows)}")
     click.echo(f"CSV: {result.csv_path}")
-    click.echo(f"Enrichment report: {result.enrichment_csv_path}")
     if result.sheet_tab:
         click.echo(f"Google Sheet tab: {result.sheet_tab}")
 
@@ -62,16 +59,6 @@ def run(tournament_name, sources, sheet_tab, no_sheet, output_dir, dup_threshold
             click.echo(f"  {d.score:5.1f}  {d.name_a!r}  <->  {d.name_b!r}")
 
     click.echo("\nReview the CSV before importing into Spocoto or the MDE sheet.")
-
-
-@cli.command("enrich")
-@click.argument("name")
-@click.option("--sport", default=None)
-@click.option("--nationality-hint", default=None)
-def enrich(name, sport, nationality_hint) -> None:
-    """Look up DOB/gender/nationality for one athlete (diagnostic utility)."""
-    result = enrich_name(name, sport=sport, nationality_hint=nationality_hint)
-    click.echo(json.dumps(result.__dict__, indent=2))
 
 
 @cli.command("match-dupes")

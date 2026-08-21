@@ -2,10 +2,10 @@
 
 A command-line tool that turns a tournament name into a ready-to-import results
 CSV. It searches the web for result pages, scrapes whichever ones look like
-structured result tables, enriches participant names with DOB/gender/
-nationality where it can find them, flags likely duplicates, and writes the
-CSV. Nothing more — importing that CSV into Spocoto or the MDE sheet,
-resolving SDR mappings, and deciding medals/qualifier cutoffs all stay manual.
+structured result tables, merges them across sources, flags likely duplicate
+participant names, and writes the CSV. Nothing more — importing that CSV into
+Spocoto or the MDE sheet, resolving SDR mappings, enriching participant data,
+and deciding medals/qualifier cutoffs all stay manual.
 
 Kicked off manually per tournament — there is no background watcher. See
 [`docs/tournament-scraper-spec-v2.md`](docs/tournament-scraper-spec-v2.md) for
@@ -15,27 +15,25 @@ is kept for history at
 
 ## Why
 
-The slow parts of running a tournament are (a) creating/mapping new
-participants — looking up DOB, gender, nationality — and (b) hunting for
-results across inconsistent sources. This tool automates finding and
-enriching that data while keeping every judgment call (which source to
-trust, ambiguous name matches, qualifier cutoffs, the actual Spocoto import)
-with a human.
+The slow part of running a tournament this tool targets is hunting for
+results across inconsistent sources and typing them into a CSV by hand. It
+automates finding and merging that data while keeping every judgment call
+(which source to trust, ambiguous name matches, qualifier cutoffs, participant
+enrichment, the actual Spocoto import) with a human.
 
 ## Pipeline
 
 ```
 tournament name -> [web search for result pages] -> [scrape + merge across sources]
-                 -> [enrich names: whoranked.com, Wikipedia fallback]
                  -> [flag likely duplicates]
-                 -> results.csv (+ enrichment.csv, + optional Google Sheet tab)
+                 -> results.csv (+ optional Google Sheet tab)
 ```
 
 ## Project layout
 
 ```
 tournament_pipeline/
-  config.py       Environment-based settings (Sheets/enrichment/search)
+  config.py       Environment-based settings (Sheets/search)
   search.py       Web search (no API key by default) + sport/discipline inference
   scrapers/
     base.py         ResultRow + abstract scraper + generic <table> parser
@@ -46,9 +44,8 @@ tournament_pipeline/
     router.py        Picks a scraper by domain, else falls back to generic
   merge.py        Cross-source dedup: prefers the most complete/official source,
                   flags conflicts (e.g. differing points) instead of silently picking
-  enrichment.py   DOB/gender/nationality lookup: whoranked.com, Wikipedia infobox fallback
   matching.py     Name normalization + fuzzy duplicate detection
-  output.py       Writes the results CSV + companion enrichment CSV
+  output.py       Writes the results CSV
   sheets.py       Optional: writes a new Google Sheet tab per run (never overwrites)
   pipeline.py     Orchestrates the whole run
   cli.py          `tp` command-line entrypoint
@@ -84,14 +81,13 @@ tp run "World Cup Skateboarding Park Doha 2025" \
   --sheet "Doha 2025" \
   --no-sheet   # skip the Google Sheet write
 
-# Diagnostic utilities
-tp enrich "Rayssa Leal" --sport skateboarding
+# Diagnostic utility
 tp match-dupes "José Núñez" "Jose Nunez" "Someone Else"
 ```
 
-Each run writes, under `OUTPUT_DIR` (defaults to `./output/`):
-- `<tournament-name>.csv` — the importable `Rank | Participant | Points | Comment` file
-- `<tournament-name>-enrichment.csv` — DOB/gender/nationality found (or not) per participant
+Each run writes a single file under `OUTPUT_DIR` (defaults to `./output/`):
+`<tournament-name>.csv` — the importable `Rank | Participant | Points | Comment`
+file. That's the only output artifact; there is no companion enrichment file.
 
 Run the test suite:
 
@@ -112,4 +108,5 @@ in a paid provider (Bing/Google Custom Search/SerpAPI) by writing another
 - Logging into Spocoto/SDR/SDC
 - Uploading the CSV into Spocoto
 - Mapping/resolving participants in SDR
+- Enriching participants with DOB/gender/nationality
 - Deciding qualifier cutoffs and medal assignment

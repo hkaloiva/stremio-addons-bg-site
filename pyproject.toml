@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tournament-pipeline"
+version = "0.1.0"
+description = "CLI tool: tournament name in, searched/scraped results CSV out"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31",
+    "python-dotenv>=1.0",
+    "gspread>=6.0",
+    "google-auth>=2.29",
+    "rapidfuzz>=3.6",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.2",
+    "click>=8.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "responses>=0.25",
+]
+
+[project.scripts]
+tp = "tournament_pipeline.cli:cli"
+
+[tool.setuptools.packages.find]
+include = ["tournament_pipeline*"]

@@ -1,0 +1,8 @@
+requests>=2.31
+python-dotenv>=1.0
+gspread>=6.0
+google-auth>=2.29
+rapidfuzz>=3.6
+beautifulsoup4>=4.12
+lxml>=5.2
+click>=8.1
